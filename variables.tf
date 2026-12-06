@@ -1,96 +1,145 @@
-variable "resource_group_name" {
-  type        = string
-  description = "Name of the Azure Resource Group"
-  default     = "rg-peering-private-endpoint"
-}
-
 variable "location" {
   type        = string
-  description = "Azure region for all resources"
-  default     = "eastus"
+  description = "Default Azure region for all resources"
+  default     = "centralindia"
 }
 
-variable "vnet_spoke_name" {
-  type        = string
-  description = "Name of Spoke / VM Virtual Network"
-  default     = "vnet-spoke-workload"
+variable "resource_groups" {
+  type = map(object({
+    location = optional(string)
+    tags     = optional(map(string), {})
+  }))
+  description = "Map of Azure Resource Groups to create."
+  default = {
+    "rg-peering-private-endpoint" = {
+      location = "centralindia"
+    }
+  }
 }
 
-variable "vnet_spoke_address_space" {
-  type        = list(string)
-  description = "Address space for Spoke VNet"
-  default     = ["10.143.0.0/16"]
+variable "virtual_networks" {
+  type = map(object({
+    resource_group_key = string
+    location           = optional(string)
+    address_space      = list(string)
+    subnets = map(object({
+      address_prefixes                  = list(string)
+      private_endpoint_network_policies = optional(string, "Enabled")
+    }))
+    tags = optional(map(string), {})
+  }))
+  description = "Map of Virtual Networks and their subnets."
+  default = {
+    "vnet-spoke-workload" = {
+      resource_group_key = "rg-peering-private-endpoint"
+      address_space      = ["10.143.0.0/16"]
+      subnets = {
+        "snet-vm" = {
+          address_prefixes                  = ["10.143.0.0/24"]
+          private_endpoint_network_policies = "Enabled"
+        }
+      }
+    }
+    "vnet-hub-core" = {
+      resource_group_key = "rg-peering-private-endpoint"
+      address_space      = ["10.124.0.0/16"]
+      subnets = {
+        "snet-pe" = {
+          address_prefixes                  = ["10.124.2.0/24"]
+          private_endpoint_network_policies = "Enabled"
+        }
+      }
+    }
+  }
 }
 
-variable "snet_vm_address_prefixes" {
-  type        = list(string)
-  description = "Address prefix for VM subnet"
-  default     = ["10.143.0.0/24"]
+variable "vnet_peerings" {
+  type = map(object({
+    source_vnet_key              = string
+    target_vnet_key              = string
+    allow_virtual_network_access = optional(bool, true)
+    allow_forwarded_traffic      = optional(bool, true)
+  }))
+  description = "Map of VNet peering pairs between Hub and Spoke VNets."
+  default = {
+    "spoke-to-hub" = {
+      source_vnet_key = "vnet-spoke-workload"
+      target_vnet_key = "vnet-hub-core"
+    }
+  }
 }
 
-variable "vnet_hub_name" {
-  type        = string
-  description = "Name of Hub Virtual Network"
-  default     = "vnet-hub-core"
+variable "storage_accounts" {
+  type = map(object({
+    resource_group_key            = string
+    storage_account_prefix        = string
+    container_name                = string
+    public_network_access_enabled = optional(bool, false)
+    tags                          = optional(map(string), {})
+  }))
+  description = "Map of Storage Accounts to expose via Private Link."
+  default = {
+    "storage-primary" = {
+      resource_group_key            = "rg-peering-private-endpoint"
+      storage_account_prefix        = "distorage"
+      container_name                = "blob-container"
+      public_network_access_enabled = false
+    }
+  }
 }
 
-variable "vnet_hub_address_space" {
-  type        = list(string)
-  description = "Address space for Hub VNet"
-  default     = ["10.124.0.0/16"]
+variable "private_endpoints" {
+  type = map(object({
+    resource_group_key    = string
+    vnet_key              = string
+    subnet_name           = string
+    storage_key           = string
+    subresource_names     = optional(list(string), ["blob"])
+    private_dns_zone_name = optional(string, "privatelink.blob.core.windows.net")
+    linked_vnet_keys      = list(string)
+    tags                  = optional(map(string), {})
+  }))
+  description = "Map of Private Endpoints and linked Private DNS Zones."
+  default = {
+    "pe-storage-blob" = {
+      resource_group_key    = "rg-peering-private-endpoint"
+      vnet_key              = "vnet-hub-core"
+      subnet_name           = "snet-pe"
+      storage_key           = "storage-primary"
+      subresource_names     = ["blob"]
+      private_dns_zone_name = "privatelink.blob.core.windows.net"
+      linked_vnet_keys      = ["vnet-spoke-workload", "vnet-hub-core"]
+    }
+  }
 }
 
-variable "snet_pe_address_prefixes" {
-  type        = list(string)
-  description = "Address prefix for Private Endpoint subnet"
-  default     = ["10.124.2.0/24"]
-}
-
-variable "storage_account_prefix" {
-  type        = string
-  description = "Prefix for storage account"
-  default     = "distorage"
-}
-
-variable "blob_container_name" {
-  type        = string
-  description = "Name of container in storage account"
-  default     = "blob-container"
-}
-
-variable "vm_name" {
-  type        = string
-  description = "Name of the Linux VM"
-  default     = "vm-client-01"
-}
-
-variable "vm_size" {
-  type        = string
-  description = "VM SKU size"
-  default     = "Standard_B1s"
-}
-
-variable "vm_admin_username" {
-  type        = string
-  description = "Admin username for the VM"
-  default     = "azureuser"
-}
-
-variable "vm_enable_public_ip" {
-  type        = bool
-  description = "Attach public IP to VM for SSH management during test"
-  default     = true
-}
-
-variable "vm_ssh_allowed_source_ip" {
-  type        = string
-  description = "Allowed source CIDR for SSH access to VM (* for any, or specific IP)"
-  default     = "*"
+variable "virtual_machines" {
+  type = map(object({
+    resource_group_key        = string
+    vnet_key                  = string
+    subnet_name               = string
+    vm_size                   = optional(string, "Standard_D2s_v5")
+    admin_username            = optional(string, "azureuser")
+    enable_public_ip          = optional(bool, true)
+    ssh_source_address_prefix = optional(string, "*")
+    tags                      = optional(map(string), {})
+  }))
+  description = "Map of Linux test VMs deployed inside spoke subnets."
+  default = {
+    "vm-client-01" = {
+      resource_group_key = "rg-peering-private-endpoint"
+      vnet_key           = "vnet-spoke-workload"
+      subnet_name        = "snet-vm"
+      vm_size            = "Standard_D2s_v5"
+      admin_username     = "azureuser"
+      enable_public_ip   = true
+    }
+  }
 }
 
 variable "tags" {
   type        = map(string)
-  description = "Tags to attach to resources"
+  description = "Default governance tags applied across all resources."
   default = {
     Environment = "PoC"
     Project     = "PrivateEndpoint-Peering-Demo"

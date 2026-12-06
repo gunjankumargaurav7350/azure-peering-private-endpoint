@@ -1,65 +1,42 @@
-output "resource_group_name" {
-  value       = module.resource_group.name
-  description = "Created Azure Resource Group"
+output "resource_groups" {
+  description = "Map of created Resource Groups."
+  value       = { for k, v in module.resource_groups : k => v.name }
 }
 
-output "vnet_spoke_id" {
-  value       = module.vnet_spoke.vnet_id
-  description = "Spoke Virtual Network ID"
+output "virtual_network_ids" {
+  description = "Map of Virtual Network IDs."
+  value       = { for k, v in module.virtual_networks : k => v.vnet_id }
 }
 
-output "vnet_hub_id" {
-  value       = module.vnet_hub.vnet_id
-  description = "Hub Virtual Network ID"
+output "storage_accounts" {
+  description = "Map of created Storage Account names and blob hosts."
+  value = {
+    for k, v in module.storage_accounts : k => {
+      name      = v.storage_account_name
+      blob_fqdn = v.primary_blob_host
+    }
+  }
 }
 
-output "storage_account_name" {
-  value       = module.storage.storage_account_name
-  description = "Storage account name"
+output "private_endpoints" {
+  description = "Map of Private Endpoint IDs, private IPs, and DNS zones."
+  value = {
+    for k, v in module.private_endpoints : k => {
+      id       = v.private_endpoint_id
+      ip       = v.private_endpoint_ip
+      dns_zone = v.private_dns_zone_name
+    }
+  }
 }
 
-output "storage_blob_fqdn" {
-  value       = module.storage.primary_blob_host
-  description = "Storage blob primary FQDN (e.g. distorage123456.blob.core.windows.net)"
-}
-
-output "private_endpoint_id" {
-  value       = module.private_endpoint.private_endpoint_id
-  description = "Private endpoint ID"
-}
-
-output "private_endpoint_ip" {
-  value       = module.private_endpoint.private_endpoint_ip
-  description = "Assigned Private IP of the storage private endpoint"
-}
-
-output "private_dns_zone_name" {
-  value       = module.private_endpoint.private_dns_zone_name
-  description = "Private DNS Zone created for Private Link"
-}
-
-output "vm_name" {
-  value       = module.compute_vm.vm_name
-  description = "Name of the test VM"
-}
-
-output "vm_private_ip" {
-  value       = module.compute_vm.private_ip_address
-  description = "Private IP address of the VM"
-}
-
-output "vm_public_ip" {
-  value       = module.compute_vm.public_ip_address
-  description = "Public IP address of the VM (if enabled)"
-}
-
-output "vm_ssh_command" {
-  value       = module.compute_vm.ssh_command
-  description = "Command to SSH into VM"
-}
-
-output "vm_ssh_private_key" {
-  value       = module.compute_vm.generated_ssh_private_key
-  description = "SSH private key to connect to the VM (save as id_rsa)"
-  sensitive   = true
+output "virtual_machines" {
+  description = "Map of provisioned test VMs and their IPs."
+  value = {
+    for k, v in module.compute_vms : k => {
+      name        = v.vm_name
+      private_ip  = v.private_ip_address
+      public_ip   = v.public_ip_address
+      ssh_command = v.ssh_command
+    }
+  }
 }

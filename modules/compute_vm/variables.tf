@@ -22,7 +22,7 @@ variable "subnet_id" {
 variable "vm_size" {
   type        = string
   description = "Size/SKU of the Virtual Machine"
-  default     = "Standard_B1s"
+  default     = "Standard_D2s_v5"
 }
 
 variable "admin_username" {

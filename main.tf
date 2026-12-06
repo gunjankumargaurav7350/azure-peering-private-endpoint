@@ -1,121 +1,101 @@
 # ==============================================================================
-# 1. Resource Group
+# 1. Resource Groups (for_each)
 # ==============================================================================
-module "resource_group" {
-  source              = "./modules/resource_group"
-  resource_group_name = var.resource_group_name
-  location            = var.location
-  tags                = var.tags
+module "resource_groups" {
+  source   = "./modules/resource_group"
+  for_each = var.resource_groups
+
+  resource_group_name = each.key
+  location            = coalesce(each.value.location, var.location)
+  tags                = merge(var.tags, each.value.tags)
 }
 
 # ==============================================================================
-# 2. Virtual Networks (VNet 1 - VM / Spoke & VNet 2 - Hub)
+# 2. Virtual Networks (Hub & Spoke via for_each)
 # ==============================================================================
+module "virtual_networks" {
+  source   = "./modules/network"
+  for_each = var.virtual_networks
 
-# VNet 1: VM / Spoke Virtual Network (10.143.0.0/16)
-module "vnet_spoke" {
-  source              = "./modules/network"
-  vnet_name           = var.vnet_spoke_name
-  location            = module.resource_group.location
-  resource_group_name = module.resource_group.name
-  address_space       = var.vnet_spoke_address_space
-
-  subnets = {
-    "snet-vm" = {
-      address_prefixes                  = var.snet_vm_address_prefixes
-      private_endpoint_network_policies = "Enabled"
-    }
-  }
-
-  tags = var.tags
-}
-
-# VNet 2: Hub Virtual Network (10.124.0.0/16)
-module "vnet_hub" {
-  source              = "./modules/network"
-  vnet_name           = var.vnet_hub_name
-  location            = module.resource_group.location
-  resource_group_name = module.resource_group.name
-  address_space       = var.vnet_hub_address_space
-
-  subnets = {
-    "snet-pe" = {
-      address_prefixes                  = var.snet_pe_address_prefixes
-      private_endpoint_network_policies = "Enabled"
-    }
-  }
-
-  tags = var.tags
+  vnet_name           = each.key
+  location            = coalesce(each.value.location, module.resource_groups[each.value.resource_group_key].location)
+  resource_group_name = module.resource_groups[each.value.resource_group_key].name
+  address_space       = each.value.address_space
+  subnets             = each.value.subnets
+  tags                = merge(var.tags, each.value.tags)
 }
 
 # ==============================================================================
-# 3. Virtual Network Peering (Bidirectional between Hub and Spoke VNets)
+# 3. Virtual Network Peerings (for_each)
 # ==============================================================================
-module "vnet_peering" {
-  source                     = "./modules/vnet_peering"
-  source_vnet_name           = module.vnet_spoke.vnet_name
-  source_resource_group_name = module.resource_group.name
-  source_vnet_id             = module.vnet_spoke.vnet_id
+module "vnet_peerings" {
+  source   = "./modules/vnet_peering"
+  for_each = var.vnet_peerings
 
-  target_vnet_name           = module.vnet_hub.vnet_name
-  target_resource_group_name = module.resource_group.name
-  target_vnet_id             = module.vnet_hub.vnet_id
+  source_vnet_name           = module.virtual_networks[each.value.source_vnet_key].vnet_name
+  source_resource_group_name = module.virtual_networks[each.value.source_vnet_key].resource_group_name
+  source_vnet_id             = module.virtual_networks[each.value.source_vnet_key].vnet_id
 
-  allow_virtual_network_access = true
-  allow_forwarded_traffic      = true
+  target_vnet_name           = module.virtual_networks[each.value.target_vnet_key].vnet_name
+  target_resource_group_name = module.virtual_networks[each.value.target_vnet_key].resource_group_name
+  target_vnet_id             = module.virtual_networks[each.value.target_vnet_key].vnet_id
+
+  allow_virtual_network_access = each.value.allow_virtual_network_access
+  allow_forwarded_traffic      = each.value.allow_forwarded_traffic
 }
 
 # ==============================================================================
-# 4. Azure Storage Account & Blob Container
+# 4. Storage Accounts (for_each)
 # ==============================================================================
-module "storage" {
-  source                        = "./modules/storage"
-  storage_account_prefix        = var.storage_account_prefix
-  resource_group_name           = module.resource_group.name
-  location                      = module.resource_group.location
-  container_name                = var.blob_container_name
-  public_network_access_enabled = false
-  tags                          = var.tags
+module "storage_accounts" {
+  source   = "./modules/storage"
+  for_each = var.storage_accounts
+
+  storage_account_prefix        = each.value.storage_account_prefix
+  resource_group_name           = module.resource_groups[each.value.resource_group_key].name
+  location                      = module.resource_groups[each.value.resource_group_key].location
+  container_name                = each.value.container_name
+  public_network_access_enabled = each.value.public_network_access_enabled
+  tags                          = merge(var.tags, each.value.tags)
 }
 
 # ==============================================================================
-# 5. Private Endpoint & Private DNS Zone (privatelink.blob.core.windows.net)
+# 5. Private Endpoints & Private DNS Zones (for_each)
 # ==============================================================================
-module "private_endpoint" {
-  source                = "./modules/private_endpoint"
-  private_endpoint_name = "pe-${module.storage.storage_account_name}-blob"
-  resource_group_name   = module.resource_group.name
-  location              = module.resource_group.location
-  subnet_id             = module.vnet_hub.subnet_ids["snet-pe"]
-  target_resource_id    = module.storage.storage_account_id
-  subresource_names     = ["blob"]
-  private_dns_zone_name = "privatelink.blob.core.windows.net"
+module "private_endpoints" {
+  source   = "./modules/private_endpoint"
+  for_each = var.private_endpoints
 
-  # Link Private DNS Zone to both VNets so Spoke VM resolves private endpoint IP (10.124.2.4)
+  private_endpoint_name = each.key
+  resource_group_name   = module.resource_groups[each.value.resource_group_key].name
+  location              = module.resource_groups[each.value.resource_group_key].location
+  subnet_id             = module.virtual_networks[each.value.vnet_key].subnet_ids[each.value.subnet_name]
+  target_resource_id    = module.storage_accounts[each.value.storage_key].storage_account_id
+  subresource_names     = each.value.subresource_names
+  private_dns_zone_name = each.value.private_dns_zone_name
+
   linked_vnet_ids = {
-    "spoke-vnet" = module.vnet_spoke.vnet_id
-    "hub-vnet"   = module.vnet_hub.vnet_id
+    for vk in each.value.linked_vnet_keys : vk => module.virtual_networks[vk].vnet_id
   }
 
-  tags = var.tags
-
-  depends_on = [
-    module.vnet_peering
-  ]
+  tags       = merge(var.tags, each.value.tags)
+  depends_on = [module.vnet_peerings]
 }
 
 # ==============================================================================
-# 6. Test Client VM in VNet 1 (VM Subnet 10.143.0.0/24)
+# 6. Compute VMs (for_each, verified cross-region Ubuntu 22.04 LTS + D2s_v5)
 # ==============================================================================
-module "compute_vm" {
-  source                    = "./modules/compute_vm"
-  vm_name                   = var.vm_name
-  resource_group_name       = module.resource_group.name
-  location                  = module.resource_group.location
-  subnet_id                 = module.vnet_spoke.subnet_ids["snet-vm"]
-  vm_size                   = var.vm_size
-  admin_username            = var.vm_admin_username
-  enable_public_ip          = var.vm_enable_public_ip
-  ssh_source_address_prefix = var.vm_ssh_allowed_source_ip
-  tags                      = var.tags
+module "compute_vms" {
+  source   = "./modules/compute_vm"
+  for_each = var.virtual_machines
+
+  vm_name                   = each.key
+  resource_group_name       = module.resource_groups[each.value.resource_group_key].name
+  location                  = module.resource_groups[each.value.resource_group_key].location
+  subnet_id                 = module.virtual_networks[each.value.vnet_key].subnet_ids[each.value.subnet_name]
+  vm_size                   = each.value.vm_size
+  admin_username            = each.value.admin_username
+  enable_public_ip          = each.value.enable_public_ip
+  ssh_source_address_prefix = each.value.ssh_source_address_prefix
+  tags                      = merge(var.tags, each.value.tags)
 }
