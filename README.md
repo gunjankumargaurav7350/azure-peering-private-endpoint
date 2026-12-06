@@ -249,46 +249,37 @@ az account set --subscription "<YOUR_SUBSCRIPTION_ID>"
 
 ### 2. Initialize & Provision with Terraform
 
-Navigate to the project root and execute the provisioning workflow:
+Navigate to the project root and execute the provisioning workflow across the Parent and Child modules:
 
 ```bash
-# 1. Initialize Terraform providers and backend
+# 1. Check recursive formatting across root and modules/
+terraform fmt -check -recursive
+
+# 2. Initialize Terraform providers and backend
 terraform init
 
-# 2. Validate configuration syntax and consistency
+# 3. Validate configuration syntax and consistency
 terraform validate
 
-# 3. Generate and inspect the execution plan
+# 4. Inspect or customize map variables in terraform.tfvars, then generate the plan
 terraform plan -out=tfplan
 
-# 4. Apply configuration to Azure
+# 5. Apply configuration to Azure
 terraform apply "tfplan"
 ```
 
 ### 3. Extract Outputs & SSH Credentials
 
-Once provisioning completes, extract the private key and target IP:
+Once provisioning completes, inspect the map outputs returned by the `for_each` child modules:
 
 ```bash
-# Export the generated private key to an identity file
-terraform output -raw vm_ssh_private_key > id_rsa
-
-# Restrict file permissions (required by OpenSSH client)
-chmod 400 id_rsa
-
-# Retrieve connection details
-VM_IP=$(terraform output -raw vm_public_ip)
-STORAGE_NAME=$(terraform output -raw storage_account_name)
-
-echo "Client VM Public IP: ${VM_IP}"
-echo "Storage Account: ${STORAGE_NAME}"
+# View provisioned Resource Groups, Storage Accounts, Private Endpoints, and VMs
+terraform output -json storage_accounts
+terraform output -json private_endpoints
+terraform output -json virtual_machines
 ```
 
-Connect to the client VM via SSH:
-
-```bash
-ssh -i id_rsa azureuser@${VM_IP}
-```
+Connect to the client VM using the `ssh_command` or `public_ip` field from `terraform output -json virtual_machines` (paired with your SSH private key for `var.ssh_public_key`).
 
 ---
 
