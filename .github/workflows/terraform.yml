@@ -28,9 +28,24 @@ jobs:
   validate:
     name: "Lint & Validate"
     runs-on: ubuntu-latest
+    outputs:
+      has_backend: ${{ steps.check_creds.outputs.has_backend }}
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+
+      - name: Check Remote Backend Secrets
+        id: check_creds
+        shell: bash
+        env:
+          CHECK_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          CHECK_TFSTATE_RG: ${{ secrets.TFSTATE_RG }}
+        run: |
+          if [ -n "$CHECK_CLIENT_ID" ] && [ -n "$CHECK_TFSTATE_RG" ]; then
+            echo "has_backend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_backend=false" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
@@ -63,6 +78,7 @@ jobs:
   plan:
     name: "Terraform Plan"
     needs: [validate]
+    if: needs.validate.outputs.has_backend == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
@@ -99,8 +115,8 @@ jobs:
   # ============================================================================
   apply:
     name: "Terraform Apply"
-    needs: [plan]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [validate, plan]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.validate.outputs.has_backend == 'true'
     runs-on: ubuntu-latest
     environment: production
     steps:
